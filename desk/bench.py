@@ -83,6 +83,7 @@ class Row:
     latency_s: float = 0.0
     ttft_s: Optional[float] = None
     usage: Usage = field(default_factory=Usage)
+    answer: Optional[str] = None  # категория из ответа модели
 
 
 def prompt(cand: Candidate, row: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -135,6 +136,7 @@ async def run_candidate(
             latency_s=res.total_s,
             ttft_s=res.ttft_s,
             usage=res.usage,
+            answer=parse_category(res.text),
         )
 
     return list(await asyncio.gather(*(one(r) for r in rows)))
@@ -201,9 +203,17 @@ def main() -> None:
         ]
 
     results, spent = [], 0.0
+    by_id = {r["id"]: r for r in rows}
     for cand, done in zip(chosen, asyncio.run(run_all())):
         spent += sum(r.usage.weighted for r in done)
         results.append(summarize(cand.name, done, args.flow))
+        for r in done:
+            if not r.ok:
+                src = by_id[r.id]
+                print(
+                    "%s  %s: эталон %s, модель %s | %s"
+                    % (cand.name, r.id, src["gold"]["category"], r.answer, src["text"][:70])
+                )
     report = table(results)
     print(report)
     footer = (
